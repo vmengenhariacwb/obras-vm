@@ -3,7 +3,7 @@
 // Todos os dados ficam SOMENTE neste aparelho (IndexedDB). Nada é enviado para servidor.
 
 // Número da versão mostrado no rodapé. Ao publicar, subir junto com VERSAO no sw.js (obras-vm-v15 = 15).
-const VERSAO_APP = 24;
+const VERSAO_APP = 25;
 
 const EMPRESA = {
   nome: 'V&M Engenharia',
@@ -671,7 +671,8 @@ async function abaFinanceiro(box, obra, excluirObra) {
       <div class="card">
         <small>Saldo em caixa da obra (recebido − pago)</small>
         <strong class="${saldo < 0 ? 'alerta' : 'positivo'}">${moeda(saldo)}</strong>
-        ${contrato ? `<small>Resultado previsto (contrato − custos lançados): ${moeda(contrato - custos)}</small>` : ''}
+        ${contrato ? `<small>Resultado se receber tudo: <b>${moeda(contrato - custos)}</b> (margem ${pct(contrato - custos, contrato)}%)</small>` : ''}
+        ${contrato && previsto ? `<small>Lucro estimado no fim (com o custo previsto): <b>${moeda(contrato - Math.max(previsto, custos))}</b></small>` : ''}
       </div>
     </div>
 
@@ -1138,6 +1139,26 @@ async function criarPdf(tituloTopo, linhaTopo) {
     });
     P.y += 5;
   };
+  // Cartões lado a lado com um número grande: [{ rot, val, nota, cor, destaque }]
+  P.indicadores = (cards) => {
+    const GAP = 4, n = cards.length, w = (LARG - GAP * (n - 1)) / n, h = 27;
+    P.cabe(h + 6);
+    const y0 = P.y - 4;
+    cards.forEach((c, k) => {
+      const x = M + k * (w + GAP);
+      if (c.destaque) { doc.setFillColor(...COR.NAVY); doc.roundedRect(x, y0, w, h, 2, 2, 'F'); }
+      else { doc.setFillColor(...COR.FUNDO); doc.setDrawColor(...COR.LINHA); doc.setLineWidth(0.2); doc.roundedRect(x, y0, w, h, 2, 2, 'FD'); }
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8.4); doc.setTextColor(...(c.destaque ? [184, 199, 214] : COR.CINZA));
+      doc.text(doc.splitTextToSize(pdfTxt(c.rot).toUpperCase(), w - 8)[0], x + 4, y0 + 6.5);
+      doc.setFontSize(15.5); doc.setTextColor(...(c.destaque ? [255, 255, 255] : (c.cor || COR.NAVY)));
+      doc.text(pdfTxt(c.val), x + 4, y0 + 15);
+      if (c.nota) {
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(7.8); doc.setTextColor(...(c.destaque ? [184, 199, 214] : COR.CINZA));
+        doc.text(doc.splitTextToSize(pdfTxt(c.nota), w - 8).slice(0, 2), x + 4, y0 + 20.5);
+      }
+    });
+    P.y = y0 + h + 10;
+  };
   // Faixa de total (escura) ou subtotal (clara), com o valor à direita
   P.total = (rot, val, escuro = true) => {
     P.cabe(10);
@@ -1262,6 +1283,20 @@ async function gerarRelatorioFinanceiro(obraId, categorias) {
     ['Lançamentos', parcial ? `${ls.length} de ${todosLs.length}` : String(ls.length)], ['Gerado em', dataBR(hoje())]
   ]);
 
+  if (!parcial) {
+    // Resultado em destaque: caixa de hoje, resultado se receber tudo e lucro estimado no fim
+    const custoFinal = Math.max(previsto, custos);
+    P.titulo('Resultado da obra');
+    P.indicadores([
+      { rot: 'Saldo em caixa hoje', val: moeda(saldo), nota: 'recebido - pago até agora', cor: saldo < 0 ? COR.VERMELHO : COR.VERDE },
+      ...(contrato ? [{ rot: 'Resultado se receber tudo', val: moeda(contrato - custos), destaque: true,
+        nota: `margem de ${pct(contrato - custos, contrato)} · contrato - custos já lançados` }] : []),
+      ...(contrato && previsto ? [{ rot: 'Lucro estimado no fim', val: moeda(contrato - custoFinal), cor: contrato - custoFinal < 0 ? COR.VERMELHO : COR.NAVY,
+        nota: custos > previsto ? `margem de ${pct(contrato - custoFinal, contrato)} · custos já passaram do previsto`
+          : `margem de ${pct(contrato - custoFinal, contrato)} · ainda faltam ${moeda(previsto - custos)} de custo previsto` }] : [])
+    ]);
+  }
+
   P.titulo(parcial ? 'Resumo das categorias escolhidas' : 'Resumo');
   const linhasResumo = parcial ? [
     ...(receber ? [['Recebido', moeda(recebido), ''], ['A receber (lançado, em aberto)', moeda(receber - recebido), '']] : []),
@@ -1275,14 +1310,11 @@ async function gerarRelatorioFinanceiro(obraId, categorias) {
     ...(contrato ? [['Falta receber do contrato', moeda(contrato - recebido), '']] : []),
     ['Custos pagos', moeda(pago), ''],
     ['Custos a pagar (em aberto)', moeda(custos - pago), ''],
-    ['Total de custos lançados', moeda(custos), previsto ? `${pct(custos, previsto)} do previsto` : ''],
-    ['Saldo em caixa (recebido - pago)', moeda(saldo), ''],
-    ...(contrato ? [['Resultado previsto (contrato - custos lançados)', moeda(contrato - custos), '']] : [])
+    ['Total de custos lançados', moeda(custos), previsto ? `${pct(custos, previsto)} do previsto` : '']
   ];
   P.tabela([{ t: 'Item', w: 95 }, { t: 'Valor', w: 45, a: 'right', negrito: true }, { t: 'Referência', w: 40, a: 'right' }], linhasResumo,
     (i, j) => {
       const rot = linhasResumo[i][0];
-      if (j === 1 && rot.startsWith('Saldo')) return saldo < 0 ? COR.VERMELHO : COR.VERDE;
       if (j === 2 && !parcial && rot.startsWith('Total de custos') && previsto && custos > previsto) return COR.VERMELHO;
       return null;
     });
