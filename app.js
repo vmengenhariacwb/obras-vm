@@ -3,7 +3,7 @@
 // Todos os dados ficam SOMENTE neste aparelho (IndexedDB). Nada é enviado para servidor.
 
 // Número da versão mostrado no rodapé. Ao publicar, subir junto com VERSAO no sw.js (obras-vm-v15 = 15).
-const VERSAO_APP = 25;
+const VERSAO_APP = 26;
 
 const EMPRESA = {
   nome: 'V&M Engenharia',
@@ -178,8 +178,9 @@ async function rota() {
   limparUrls();
   const [tela, id, extra] = location.hash.replace(/^#\/?/, '').split('/');
   const main = $('#tela');
+  marcarMenu(tela);
   try {
-    if (tela === 'obra') await telaObra(main, id, extra === 'financeiro' ? 'financeiro' : 'diario');
+    if (tela === 'obra') await telaObra(main, id, ['fotos', 'financeiro', 'dados'].includes(extra) ? extra : 'diario');
     else if (tela === 'visita') await telaVisita(main, id);
     else if (tela === 'lancamento') await telaLancamento(main, id);
     else if (tela === 'novo-lancamento') await telaLancamento(main, null, id, extra);
@@ -188,6 +189,9 @@ async function rota() {
     else if (tela === 'modelos') await telaModelos(main);
     else if (tela === 'modelo') await telaModelo(main, id);
     else if (tela === 'ia') await telaIA(main);
+    else if (tela === 'obras') await telaObras(main);
+    else if (tela === 'financeiro') await telaFinanceiro(main);
+    else if (tela === 'ajustes') await telaAjustes(main);
     else await telaInicio(main);
   } catch (e) {
     console.error(e);
@@ -196,54 +200,156 @@ async function rota() {
   window.scrollTo(0, 0);
 }
 
-async function telaInicio(main) {
+// ---------------------------------------------------------------- menu (lateral no computador, abas embaixo no celular)
+// Seção do menu de cada tela: as telas internas acendem a seção de onde vieram.
+const SECAO_DA_TELA = {
+  '': 'inicio', obras: 'obras', obra: 'obras', visita: 'obras', lancamento: 'obras', 'novo-lancamento': 'obras',
+  orcamentos: 'orcamentos', orcamento: 'orcamentos', modelos: 'orcamentos', modelo: 'orcamentos', ia: 'orcamentos',
+  financeiro: 'financeiro', ajustes: 'ajustes'
+};
+const TELAS_LARGAS = ['', 'obras', 'orcamentos', 'financeiro'];
+
+async function marcarMenu(tela) {
+  const sec = SECAO_DA_TELA[tela] || 'inicio';
+  document.querySelectorAll('#menu a[data-sec]').forEach((a) => {
+    if (a.dataset.sec === sec) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  $('#tela').classList.toggle('largo', TELAS_LARGAS.includes(tela));
+  try {
+    const orcs = await todos('orcamentos');
+    const lancs = await todos('lancamentos');
+    const abertos = orcs.filter((o) => !['Aprovado', 'Recusado'].includes(o.situacao)).length;
+    const atrasados = lancs.filter((l) => !l.pago && l.vencimento && l.vencimento < hoje()).length;
+    const pos = (sel, n) => { const b = $(sel); if (b) { b.textContent = n || ''; b.hidden = !n; } };
+    pos('#menu [data-conta="orcamentos"]', abertos);
+    pos('#menu [data-conta="financeiro"]', atrasados);
+  } catch (e) { /* contagem é só enfeite */ }
+}
+
+// ---------------------------------------------------------------- início (painel)
+async function dadosPainel() {
   const obras = (await todos('obras')).sort((a, b) => (b.atualizadoEm || '').localeCompare(a.atualizadoEm || ''));
   const visitas = await todos('visitas');
+  const lancs = await todos('lancamentos');
+  const orcs = await todos('orcamentos');
+  const emAberto = lancs.filter((l) => !l.pago && l.vencimento);
+  return {
+    obras, visitas, lancs, orcs, emAberto,
+    andamento: obras.filter((o) => situacaoDe(o) !== 'Concluída'),
+    concluidas: obras.filter((o) => situacaoDe(o) === 'Concluída'),
+    orcAbertos: orcs.filter((o) => !['Aprovado', 'Recusado'].includes(o.situacao)),
+    retornos: orcs.filter((o) => o.situacao === 'Enviado' && o.retornarEm && o.retornarEm <= hoje()).sort((a, b) => a.retornarEm.localeCompare(b.retornarEm)),
+    atrasados: emAberto.filter((l) => l.vencimento < hoje()).sort((a, b) => a.vencimento.localeCompare(b.vencimento)),
+    proximos: emAberto.filter((l) => l.vencimento >= hoje() && l.vencimento <= maisDias(7)).sort((a, b) => a.vencimento.localeCompare(b.vencimento))
+  };
+}
+
+function htmlListaObras(lista, visitas) {
   const qtd = (id) => visitas.filter((v) => v.obraId === id).length;
-  const andamento = obras.filter((o) => situacaoDe(o) !== 'Concluída');
-  const concluidas = obras.filter((o) => situacaoDe(o) === 'Concluída');
-  const listaObras = (lista) => `<ul class="lista">${lista.map((o) => `
+  return `<ul class="lista">${lista.map((o) => `
       <li><a class="item" href="#/obra/${o.id}">
         <strong>${esc(o.nome)}</strong>
         <small>${esc([o.cliente, o.local].filter(Boolean).join(' · '))}${o.cliente || o.local ? ' · ' : ''}${qtd(o.id)} visita(s)</small>
       </a></li>`).join('')}</ul>`;
-  const lancs = await todos('lancamentos');
-  const orcs = await todos('orcamentos');
-  const orcAbertos = orcs.filter((o) => !['Aprovado', 'Recusado'].includes(o.situacao)).length;
-  const retornos = orcs.filter((o) => o.situacao === 'Enviado' && o.retornarEm && o.retornarEm <= hoje()).sort((a, b) => a.retornarEm.localeCompare(b.retornarEm));
-  const emAberto = lancs.filter((l) => !l.pago && l.vencimento);
-  const daqui7 = maisDias(7);
-  const atrasados = emAberto.filter((l) => l.vencimento < hoje());
-  const proximos = emAberto.filter((l) => l.vencimento >= hoje() && l.vencimento <= daqui7);
-  const nomeObra = (id) => (obras.find((o) => o.id === id) || {}).nome || '';
-  const linhaAlerta = (l) => `<li><a class="item" href="#/lancamento/${l.id}"><strong>${esc(l.descricao)} · ${moeda(l.valor)}</strong>
-      <small>${l.tipo === 'Receber' ? 'A receber' : 'A pagar'} · ${esc(nomeObra(l.obraId))} · venc. ${dataBR(l.vencimento)}</small></a></li>`;
-  let uso = '';
-  try { const e = await navigator.storage.estimate(); uso = `Espaço usado no aparelho: ${(e.usage / 1048576).toFixed(1)} MB.`; } catch (e) { /* sem suporte */ }
+}
+
+function htmlAlertasLanc(d, titulos = true) {
+  const nomeObra = (id) => (d.obras.find((o) => o.id === id) || {}).nome || '';
+  const linha = (l) => `<li><a class="item lanc" href="#/lancamento/${l.id}"><span><strong>${esc(l.descricao)}</strong>
+      <small>${l.tipo === 'Receber' ? 'A receber' : 'A pagar'} · ${esc(nomeObra(l.obraId))} · venc. ${dataBR(l.vencimento)}</small></span>
+      <span class="valor"><b>${moeda(l.valor)}</b></span></a></li>`;
+  return `
+    ${d.atrasados.length ? `<h2 class="alerta">Atrasados (${d.atrasados.length})</h2><ul class="lista">${d.atrasados.map(linha).join('')}</ul>` : ''}
+    ${d.proximos.length ? `<h2>Vencem em até 7 dias (${d.proximos.length})</h2><ul class="lista">${d.proximos.map(linha).join('')}</ul>` : ''}
+    ${titulos && !d.atrasados.length && !d.proximos.length ? '<p class="vazio">Nenhuma conta atrasada nem vencendo nos próximos 7 dias.</p>' : ''}`;
+}
+
+async function telaInicio(main) {
+  const d = await dadosPainel();
+  const soma = (l) => l.reduce((s, x) => s + (Number(x.valor) || 0), 0);
+  const aReceber = soma(d.emAberto.filter((l) => l.tipo === 'Receber'));
+  const aPagar = soma(d.emAberto.filter((l) => l.tipo !== 'Receber'));
+  const valorOrc = d.orcAbertos.reduce((s, o) => s + (totaisOrc(o).contrato || 0), 0);
+  const hora = new Date().getHours();
+  const saudacao = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
+  const dataHoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 
   main.innerHTML = `
-    <nav class="abas">
-      <a href="#/" aria-current="page">Obras</a>
-      <a href="#/orcamentos">Orçamentos${orcAbertos ? ` (${orcAbertos})` : ''}</a>
-    </nav>
+    <h1>${saudacao}, Vinicius</h1>
+    <p class="sub">${esc(dataHoje.charAt(0).toUpperCase() + dataHoje.slice(1))}</p>
+
+    <div class="kpis">
+      <a class="kpi" href="#/obras"><small>Obras em andamento</small><strong>${d.andamento.length}</strong><span>${d.concluidas.length} concluída(s)</span></a>
+      <a class="kpi" href="#/orcamentos"><small>Orçamentos em aberto</small><strong>${d.orcAbertos.length}</strong><span>${moeda(valorOrc)}</span></a>
+      <a class="kpi" href="#/financeiro"><small>A receber</small><strong class="positivo">${moeda(aReceber)}</strong><span>em aberto</span></a>
+      <a class="kpi ${d.atrasados.length ? 'kpi-alerta' : ''}" href="#/financeiro"><small>A pagar</small><strong>${moeda(aPagar)}</strong>
+        <span class="${d.atrasados.length ? 'alerta' : ''}">${d.atrasados.length ? d.atrasados.length + ' atrasado(s)' : 'nada atrasado'}</span></a>
+    </div>
+
+    <div class="painel">
+      <section>
+        ${d.retornos.length ? `<h2 class="alerta">Retornar ao cliente (${d.retornos.length})</h2><ul class="lista">${d.retornos.map((o) => `
+          <li><a class="item lanc" href="#/orcamento/${o.id}"><span><strong>${esc(o.servico || 'Orçamento sem título')}</strong>
+            <small>${esc(o.cliente || '')} · enviado · retornar em ${dataBR(o.retornarEm)}</small></span>
+            <span class="valor"><b>${moeda(totaisOrc(o).contrato)}</b></span></a></li>`).join('')}</ul>` : ''}
+        ${htmlAlertasLanc(d, false)}
+        ${!d.retornos.length && !d.atrasados.length && !d.proximos.length ? '<h2>Pendências</h2><p class="vazio">Tudo em dia: nenhum retorno a cliente nem conta vencendo.</p>' : ''}
+      </section>
+      <section>
+        <h2>Obras em andamento (${d.andamento.length})</h2>
+        ${d.andamento.length ? htmlListaObras(d.andamento, d.visitas) : '<p class="vazio">Nenhuma obra em andamento.</p>'}
+        <h2>Atalhos</h2>
+        <div class="atalhos">
+          <a class="btn sec" href="#/obra/nova">+ Nova obra</a>
+          <a class="btn sec" href="#/orcamentos">+ Nova vistoria</a>
+        </div>
+      </section>
+    </div>`;
+}
+
+// ---------------------------------------------------------------- obras
+async function telaObras(main) {
+  const d = await dadosPainel();
+  main.innerHTML = `
     <h1>Obras</h1>
     <p class="sub">Diário de obra, fotos e relatórios de acompanhamento.</p>
-    ${retornos.length ? `<h2 class="alerta">Retornar ao cliente (${retornos.length})</h2><ul class="lista">${retornos.map((o) => `
-      <li><a class="item" href="#/orcamento/${o.id}"><strong>${esc(o.servico || 'Orçamento sem título')}</strong>
-        <small>${esc(o.cliente || '')} · orçamento enviado · retornar em ${dataBR(o.retornarEm)}</small></a></li>`).join('')}</ul>` : ''}
-    ${!obras.length ? '<p class="vazio">Nenhuma obra ainda. Toque em <b>+ Nova obra</b> para começar.</p>' : `
-      <h2>Em andamento (${andamento.length})</h2>
-      ${andamento.length ? listaObras(andamento) : '<p class="vazio">Nenhuma obra em andamento.</p>'}
-      ${concluidas.length ? `<details class="grupo"><summary>Concluídas (${concluidas.length})</summary>${listaObras(concluidas)}</details>` : ''}`}
+    ${!d.obras.length ? '<p class="vazio">Nenhuma obra ainda. Toque em <b>+ Nova obra</b> para começar.</p>' : `
+      <h2>Em andamento (${d.andamento.length})</h2>
+      ${d.andamento.length ? htmlListaObras(d.andamento, d.visitas) : '<p class="vazio">Nenhuma obra em andamento.</p>'}
+      ${d.concluidas.length ? `<details class="grupo"><summary>Concluídas (${d.concluidas.length})</summary>${htmlListaObras(d.concluidas, d.visitas)}</details>` : ''}`}
+    <a class="btn flutuante" href="#/obra/nova">+ Nova obra</a>`;
+}
 
-    ${atrasados.length ? `<h2 class="alerta">Atrasados (${atrasados.length})</h2><ul class="lista">${atrasados.sort((a, b) => a.vencimento.localeCompare(b.vencimento)).map(linhaAlerta).join('')}</ul>` : ''}
-    ${proximos.length ? `<h2>Vencem em até 7 dias (${proximos.length})</h2><ul class="lista">${proximos.sort((a, b) => a.vencimento.localeCompare(b.vencimento)).map(linhaAlerta).join('')}</ul>` : ''}
-
-    <h2>Financeiro</h2>
+// ---------------------------------------------------------------- financeiro (todas as obras)
+async function telaFinanceiro(main) {
+  const d = await dadosPainel();
+  const soma = (l) => l.reduce((s, x) => s + (Number(x.valor) || 0), 0);
+  const rec = d.emAberto.filter((l) => l.tipo === 'Receber');
+  const pag = d.emAberto.filter((l) => l.tipo !== 'Receber');
+  main.innerHTML = `
+    <h1>Financeiro</h1>
+    <p class="sub">Contas a receber e a pagar de todas as obras. Para lançar, abra a obra e use a aba Financeiro.</p>
+    <div class="kpis tres-kpis">
+      <div class="kpi"><small>A receber (em aberto)</small><strong class="positivo">${moeda(soma(rec))}</strong><span>${rec.length} lançamento(s)</span></div>
+      <div class="kpi"><small>A pagar (em aberto)</small><strong>${moeda(soma(pag))}</strong><span>${pag.length} lançamento(s)</span></div>
+      <div class="kpi ${d.atrasados.length ? 'kpi-alerta' : ''}"><small>Atrasados</small><strong class="${d.atrasados.length ? 'alerta' : ''}">${moeda(soma(d.atrasados))}</strong><span>${d.atrasados.length} lançamento(s)</span></div>
+    </div>
+    ${htmlAlertasLanc(d)}
+    <h2>Planilha</h2>
     <div class="card">
       <p class="sub" style="margin:0">Planilha Excel com os lançamentos de todas as obras, nas mesmas colunas da aba LANÇAMENTOS.</p>
       <div class="botoes"><button class="btn sec" id="b-excel" type="button">Exportar planilha (todas as obras)</button></div>
-    </div>
+    </div>`;
+  $('#b-excel').onclick = (e) => exportarExcel(null, e.currentTarget);
+}
+
+// ---------------------------------------------------------------- ajustes (Drive, backup, IA)
+async function telaAjustes(main) {
+  let uso = '';
+  try { const e = await navigator.storage.estimate(); uso = `Espaço usado no aparelho: ${(e.usage / 1048576).toFixed(1)} MB.`; } catch (e) { /* sem suporte */ }
+  main.innerHTML = `
+    <h1>Ajustes</h1>
+    <p class="sub">Sincronização, cópia de segurança e ferramentas do app.</p>
 
     <h2>Google Drive</h2>
     <div class="card" id="card-drive">
@@ -266,14 +372,18 @@ async function telaInicio(main) {
         <label class="btn sec" style="margin:0">Restaurar backup<input id="b-restaurar" type="file" accept=".json,application/json" hidden></label>
       </div>
     </div>
-    <p class="rodape-info">${esc(uso)}<br>${EMPRESA.nome} · ${EMPRESA.resp} · ${EMPRESA.crea}<br>Versão do app: ${VERSAO_APP}</p>
-    <a class="btn flutuante" href="#/obra/nova">+ Nova obra</a>`;
+
+    <h2>Ferramentas</h2>
+    <ul class="lista">
+      <li><a class="item" href="#/ia"><strong>IA do app</strong><small>Chave, modelo e tabela de preços usados para montar orçamentos</small></a></li>
+      <li><a class="item" href="#/modelos"><strong>Modelos de orçamento</strong><small>Itens prontos por tipo de serviço</small></a></li>
+    </ul>
+    <p class="rodape-info">${esc(uso)}<br>${EMPRESA.nome} · ${EMPRESA.resp} · ${EMPRESA.crea}<br>Versão do app: ${VERSAO_APP}</p>`;
 
   if (navigator.onLine) prepararGoogle().catch(() => {}); // deixa o login pronto para o toque
   if ($('#b-conectar')) $('#b-conectar').onclick = () => sincronizar(true);
   if ($('#b-sync')) $('#b-sync').onclick = () => sincronizar(true);
   if ($('#b-desconectar')) $('#b-desconectar').onclick = desconectarDrive;
-  $('#b-excel').onclick = (e) => exportarExcel(null, e.currentTarget);
   $('#b-backup').onclick = fazerBackup;
   $('#b-restaurar').onchange = (e) => { const f = e.target.files[0]; if (f) restaurarBackup(f); e.target.value = ''; };
 }
@@ -288,11 +398,17 @@ async function telaObra(main, id, aba) {
   const numero = new Map(visitas.map((v, i) => [v.id, i + 1]));
 
   main.innerHTML = `
-    <a class="voltar" href="#/">‹ Obras</a>
+    <a class="voltar" href="#/obras">‹ Obras</a>
     <h1>${nova ? 'Nova obra' : esc(obra.nome)}</h1>
-    ${nova ? '' : `<p class="sub"><em class="st st-${slug(situacaoDe(obra))}">${situacaoDe(obra)}</em> ${esc([obra.cliente, obra.local].filter(Boolean).join(' · '))}</p>`}
-    <details class="card" ${nova ? 'open' : ''}>
-      <summary style="cursor:pointer;color:var(--titulo);font-weight:600">Dados da obra</summary>
+    ${nova ? '' : `<p class="sub"><em class="st st-${slug(situacaoDe(obra))}">${situacaoDe(obra)}</em> ${esc([obra.cliente, obra.local].filter(Boolean).join(' · '))}</p>
+      <nav class="abas abas-4">
+        <a href="#/obra/${obra.id}" ${aba === 'diario' ? 'aria-current="page"' : ''}>Diário</a>
+        <a href="#/obra/${obra.id}/fotos" ${aba === 'fotos' ? 'aria-current="page"' : ''}>Fotos${fotos.length ? ` (${fotos.length})` : ''}</a>
+        <a href="#/obra/${obra.id}/financeiro" ${aba === 'financeiro' ? 'aria-current="page"' : ''}>Financeiro</a>
+        <a href="#/obra/${obra.id}/dados" ${aba === 'dados' ? 'aria-current="page"' : ''}>Dados</a>
+      </nav>`}
+    <div class="card" ${nova || aba === 'dados' ? '' : 'hidden'}>
+      ${nova ? '' : '<h2 style="margin-top:0">Dados da obra</h2>'}
       <form id="f-obra">
         <label for="o-nome">Nome da obra *</label>
         <input id="o-nome" name="nome" required value="${esc(obra.nome)}" placeholder="Ex.: Reforma apartamento Centro">
@@ -316,13 +432,8 @@ async function telaObra(main, id, aba) {
         </div>
         <div class="botoes"><button class="btn" type="submit">${nova ? 'Criar obra' : 'Salvar dados'}</button></div>
       </form>
-    </details>
-    ${nova ? '' : `
-      <nav class="abas">
-        <a href="#/obra/${obra.id}" ${aba === 'diario' ? 'aria-current="page"' : ''}>Diário</a>
-        <a href="#/obra/${obra.id}/financeiro" ${aba === 'financeiro' ? 'aria-current="page"' : ''}>Financeiro</a>
-      </nav>
-      <div id="conteudo-aba"></div>`}`;
+    </div>
+    ${nova ? '' : '<div id="conteudo-aba"></div>'}`;
 
   $('#f-obra').onsubmit = async (e) => {
     e.preventDefault();
@@ -345,20 +456,29 @@ async function telaObra(main, id, aba) {
     for (const l of lancs) await excluir('lancamentos', l.id);
     for (const v of visitas) await excluir('visitas', v.id);
     await excluir('obras', obra.id);
-    aviso('Obra excluída'); location.hash = '#/';
+    aviso('Obra excluída'); location.hash = '#/obras';
   };
 
-  if (aba === 'financeiro') { await abaFinanceiro($('#conteudo-aba'), obra, excluirObra); return; }
+  if (aba === 'financeiro') { await abaFinanceiro($('#conteudo-aba'), obra); return; }
+  if (aba === 'dados') {
+    $('#conteudo-aba').innerHTML = `
+      ${obra.orcamentoId ? `<p class="sub">Criada a partir do <a href="#/orcamento/${esc(obra.orcamentoId)}">orçamento aprovado</a>.</p>` : ''}
+      <div class="botoes"><button class="btn perigo" id="b-excluir-obra" type="button">Excluir obra</button></div>`;
+    $('#b-excluir-obra').onclick = excluirObra;
+    return;
+  }
+  if (aba === 'fotos') { abaFotosObra($('#conteudo-aba'), visitas, fotos, numero); return; }
 
   $('#conteudo-aba').innerHTML = `
       <h2>Diário de obra</h2>
+      <p class="sub">Cada visita de acompanhamento é uma página do diário: clima, equipe, atividades, orientações e fotos.</p>
       ${visitas.length ? `<ul class="lista">${visitas.slice().reverse().map((v) => {
         const n = fotos.filter((f) => f.visitaId === v.id).length;
         const resumo = (v.atividades || v.orientacoes || '').split('\n')[0].slice(0, 90);
         return `<li><a class="item" href="#/visita/${v.id}">
-          <strong>Visita nº ${numero.get(v.id)} · ${dataBR(v.data)}</strong>
+          <strong>${(v.atividades || "").startsWith("Vistoria técnica inicial") ? "Vistoria inicial (do orçamento)" : "Visita nº " + numero.get(v.id)} · ${dataBR(v.data)}</strong>
           <small>${n} foto(s)${resumo ? ' · ' + esc(resumo) : ''}</small></a></li>`;
-      }).join('')}</ul>` : '<p class="vazio">Nenhuma visita registrada.</p>'}
+      }).join('')}</ul>` : '<p class="vazio">Nenhuma visita de acompanhamento registrada.</p>'}
       ${visitas.length ? `
       <details class="card" style="margin-top:1rem">
         <summary style="cursor:pointer;color:var(--titulo);font-weight:600">Relatório consolidado (PDF para o cliente)</summary>
@@ -372,8 +492,7 @@ async function telaObra(main, id, aba) {
           <button class="btn sec" id="b-rel-baixar" type="button">Baixar PDF</button>
         </div>
       </details>` : ''}
-      <div class="botoes"><button class="btn perigo" id="b-excluir-obra" type="button">Excluir obra</button></div>
-      <button class="btn flutuante" id="b-nova-visita" type="button">+ Nova visita (hoje)</button>`;
+      <button class="btn flutuante" id="b-nova-visita" type="button">+ Visita de acompanhamento (hoje)</button>`;
 
   $('#b-nova-visita').onclick = async () => {
     const v = { id: novoId(), obraId: obra.id, data: hoje(), climaManha: '', climaTarde: '', condicao: '', equipe: '', atividades: '', ocorrencias: '', orientacoes: '', criadoEm: agora(), atualizadoEm: agora() };
@@ -381,7 +500,6 @@ async function telaObra(main, id, aba) {
     obra.atualizadoEm = agora(); await gravar('obras', obra);
     location.hash = '#/visita/' + v.id;
   };
-  $('#b-excluir-obra').onclick = excluirObra;
   if ($('#b-rel-enviar')) {
     const gerador = () => {
       const de = $('#r-de').value, ate = $('#r-ate').value;
@@ -391,6 +509,19 @@ async function telaObra(main, id, aba) {
     $('#b-rel-enviar').onclick = (e) => acaoPdf(e.currentTarget, gerador, 'enviar', 'Relatório de Acompanhamento de Obra');
     $('#b-rel-baixar').onclick = (e) => acaoPdf(e.currentTarget, gerador, 'baixar', 'Relatório de Acompanhamento de Obra');
   }
+}
+
+// Aba Fotos da obra: todas as fotos, agrupadas por visita (mais recente primeiro). Toque amplia.
+function abaFotosObra(box, visitas, fotos, numero) {
+  if (!fotos.length) { box.innerHTML = '<p class="vazio">Nenhuma foto ainda. As fotos entram pelas visitas de acompanhamento, na aba Diário.</p>'; return; }
+  const grupos = visitas.slice().reverse().map((v) => ({ v, fs: fotos.filter((f) => f.visitaId === v.id).sort((a, b) => a.ordem - b.ordem) })).filter((g) => g.fs.length);
+  box.innerHTML = grupos.map(({ v, fs }) => `
+    <h2><a href="#/visita/${v.id}" style="color:inherit;text-decoration:none">${(v.atividades || '').startsWith('Vistoria técnica inicial') ? 'Vistoria inicial' : 'Visita nº ' + numero.get(v.id)} · ${dataBR(v.data)} <small style="color:var(--destaque);font-weight:500">abrir ›</small></a></h2>
+    <div class="fotos">${fs.map((f) => {
+      const url = URL.createObjectURL(f.blob); _urls.push(url);
+      return `<div class="foto"><img src="${url}" alt="${esc(f.legenda || 'Foto')}" loading="lazy" data-ver="${url}">${f.legenda ? `<p class="legenda-ver">${esc(f.legenda)}</p>` : ''}</div>`;
+    }).join('')}</div>`).join('');
+  box.querySelectorAll('[data-ver]').forEach((img) => { img.onclick = () => verImagem(img.dataset.ver); });
 }
 
 async function telaVisita(main, id) {
@@ -403,7 +534,7 @@ async function telaVisita(main, id) {
 
   main.innerHTML = `
     <a class="voltar" href="#/obra/${obra.id}">‹ ${esc(obra.nome)}</a>
-    <h1>Visita · ${dataBR(v.data)}</h1>
+    <h1>Visita de acompanhamento · ${dataBR(v.data)}</h1>
     <form id="f-visita" class="card" autocomplete="off">
       <label for="v-relato">Relato da visita <small style="font-weight:400">(só para você; não vai no PDF)</small></label>
       <textarea id="v-relato" name="relato" style="min-height:140px" placeholder="Escreva ou dite (microfone do teclado) o que aconteceu, do seu jeito. Depois toque em Preencher com IA.">${esc(v.relato)}</textarea>
@@ -711,7 +842,6 @@ async function abaFinanceiro(box, obra, excluirObra) {
       </div>
       <div class="botoes"><button class="btn" id="b-rel-fin" type="button">Gerar relatório</button></div>
     </details>` : ''}
-    <div class="botoes"><button class="btn perigo" id="b-excluir-obra" type="button">Excluir obra</button></div>
     <a class="btn flutuante" href="#/novo-lancamento/${obra.id}/Pagar">+ Nova despesa</a>`;
 
   $('#filtro-fin').onchange = (e) => { _filtroFin = e.target.value; abaFinanceiro(box, obra, excluirObra); };
@@ -727,7 +857,6 @@ async function abaFinanceiro(box, obra, excluirObra) {
       acaoPdf(e.currentTarget, () => gerarRelatorioFinanceiro(obra.id, filtro), ehComputador() ? 'baixar' : 'enviar', 'Relatório financeiro');
     };
   }
-  $('#b-excluir-obra').onclick = excluirObra;
 }
 
 async function telaLancamento(main, id, obraIdNovo, tipoNovo) {
@@ -1601,7 +1730,7 @@ async function sincronizar(peloUsuario) {
 
   // Atualiza a tela se chegou coisa nova (sem atrapalhar quem está digitando um formulário)
   const tela = location.hash.replace(/^#\/?/, '').split('/')[0];
-  if ((mudouAqui || peloUsuario) && ['', 'obra', 'orcamentos', 'modelos', 'ia'].includes(tela) && !_salvarPendente) rota();
+  if ((mudouAqui || peloUsuario) && ['', 'obras', 'financeiro', 'ajustes', 'obra', 'orcamentos', 'modelos', 'ia'].includes(tela) && !_salvarPendente) rota();
   else if (mudouAqui) aviso('Chegaram dados novos do Drive');
 }
 
@@ -1615,7 +1744,7 @@ function desconectarDrive() {
 
 // ---------------------------------------------------------------- início
 function mostrarRede() { mostrarSync(); if (navigator.onLine && driveConectado()) sincronizar(false); }
-$('#status-rede').onclick = () => { if (driveConectado()) sincronizar(true); else location.hash = '#/'; };
+$('#status-rede').onclick = () => { if (driveConectado()) sincronizar(true); else location.hash = '#/ajustes'; };
 window.addEventListener('online', mostrarRede);
 window.addEventListener('offline', () => mostrarSync());
 document.addEventListener('visibilitychange', () => { if (!document.hidden && driveConectado() && navigator.onLine && tokenValido()) sincronizar(false); });
@@ -1625,7 +1754,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // Quando chega uma versão nova do app, recarrega para usá-la: na hora, se você está numa lista;
   // se está num formulário, só quando sair dele (o que você digitou é salvo antes).
   const tinhaVersao = !!navigator.serviceWorker.controller;
-  const naLista = () => ['', 'orcamentos', 'modelos', 'ia'].includes(location.hash.replace(/^#\/?/, '').split('/')[0]);
+  const naLista = () => ['', 'obras', 'financeiro', 'ajustes', 'orcamentos', 'modelos', 'ia'].includes(location.hash.replace(/^#\/?/, '').split('/')[0]);
   let recarregarAoSair = false;
   const recarregar = async () => {
     if (_salvarPendente) await _salvarPendente();

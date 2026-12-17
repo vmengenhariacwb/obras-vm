@@ -20,6 +20,29 @@
     <button id="status-rede" class="rede" type="button" title="Sincronização com o Google Drive"></button>
   </header>
 
+  <nav id="menu" class="menu" aria-label="Menu principal">
+    <a href="#/" data-sec="inicio">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5.5h4V20"/></svg>
+      <span>Início</span>
+    </a>
+    <a href="#/obras" data-sec="obras">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16a8 8 0 0 1 16 0"/><path d="M10 8.3V5h4v3.3"/><path d="M2.5 16h19v3h-19z"/></svg>
+      <span>Obras</span>
+    </a>
+    <a href="#/orcamentos" data-sec="orcamentos">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8.5L19 7.5V21H6z"/><path d="M14 3v5h5"/><path d="M9 12.5h7M9 16h7"/></svg>
+      <span>Orçamentos</span><b class="conta" data-conta="orcamentos" hidden></b>
+    </a>
+    <a href="#/financeiro" data-sec="financeiro">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><path d="M15.5 14.5h2"/></svg>
+      <span>Financeiro</span><b class="conta perigo" data-conta="financeiro" hidden></b>
+    </a>
+    <a href="#/ajustes" data-sec="ajustes">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>
+      <span>Ajustes</span>
+    </a>
+  </nav>
+
   <main id="tela" aria-live="polite"></main>
 
   <div id="aviso" class="aviso" role="status" hidden></div>

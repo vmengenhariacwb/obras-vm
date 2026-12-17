@@ -239,10 +239,6 @@ async function telaOrcamentos(main) {
   const lista = (l) => `<ul class="lista">${l.map(item).join('')}</ul>`;
 
   main.innerHTML = `
-    <nav class="abas">
-      <a href="#/">Obras</a>
-      <a href="#/orcamentos" aria-current="page">Orçamentos</a>
-    </nav>
     <h1>Orçamentos</h1>
     <p class="sub">Vistoria técnica, orçamento e proposta. Aprovou? Vira obra com um toque.</p>
     <a class="item lanc" href="#/ia" style="margin-bottom:.6rem"><span><strong>IA do app</strong>
@@ -302,13 +298,19 @@ async function telaOrcamento(main, id) {
     <p class="sub">nº ${esc(o.numero)} · <em class="st st-${slug(o.situacao)}" id="st-orc">${esc(o.situacao)}</em></p>
     ${obra ? `<p class="card" style="margin-top:0">Este orçamento virou a obra <a href="#/obra/${obra.id}"><b>${esc(obra.nome)}</b></a>.</p>` : ''}
 
-    <form id="f-orc" class="card" autocomplete="off">
-      <div class="duas">
+    <form id="f-orc" autocomplete="off">
+      <div class="duas situacao-orc">
         <div><label for="o-situacao">Situação</label><select id="o-situacao" name="situacao">${opcoes(SITUACOES_ORC, o.situacao)}</select></div>
         <div id="box-retorno" ${o.situacao === 'Enviado' ? '' : 'hidden'}>${txt('retornarEm', 'Retornar ao cliente em', '', 'date')}</div>
       </div>
-
-      <h2>1. Vistoria técnica</h2>
+      <nav class="abas abas-3" role="tablist" aria-label="Partes do orçamento">
+        <button type="button" role="tab" data-ir-aba="vistoria">1. Vistoria</button>
+        <button type="button" role="tab" data-ir-aba="orcamento">2. Orçamento</button>
+        <button type="button" role="tab" data-ir-aba="proposta">3. Proposta</button>
+      </nav>
+      <div class="card" data-aba-orc="vistoria">
+      <h2 style="margin-top:0">Vistoria</h2>
+      <p class="sub">Visita para levantar o serviço antes do orçamento. Se for aprovado, esta vistoria vira a primeira página do diário da obra.</p>
       <div class="duas">
         <div>${txt('data', 'Data da vistoria', '', 'date')}</div>
         <div>${txt('numero', 'Nº do orçamento')}</div>
@@ -322,12 +324,17 @@ async function telaOrcamento(main, id) {
       ${area('necessidade', 'Necessidade / escopo (vai no PDF)', 'O que o cliente precisa e o que será feito')}
       ${area('medidas', 'Medidas e anotações (só para você)', 'Medidas, materiais existentes, acesso, observações...')}
       <p class="salvo" id="salvo"></p>
+      </div>
     </form>
 
-    <h2>Fotos da vistoria</h2>
-    ${obra ? '<p class="sub">As fotos da vistoria foram para o diário da obra (primeira visita).</p>' : '<div class="fotos" id="fotos"></div>'}
+    <div data-aba-orc="vistoria">
+      <h2>Fotos da vistoria</h2>
+      ${obra ? '<p class="sub">As fotos da vistoria foram para o diário da obra (primeira página).</p>' : '<div class="fotos" id="fotos"></div>'}
+      <div class="botoes"><button class="btn sec" type="button" data-ir-aba="orcamento">Próximo: montar o orçamento ›</button></div>
+    </div>
 
-    <div class="card ia-card" style="margin-top:1rem">
+    <div data-aba-orc="orcamento">
+    <div class="card ia-card">
       <h2 style="margin-top:0">Montar com IA</h2>
       <label for="ia-pedido">Descreva o serviço do seu jeito (dá para ditar no microfone do teclado)</label>
       <textarea id="ia-pedido" placeholder="Ex.: troca de 80 m² de telha cerâmica, casa térrea, calha nova na frente, só mão de obra, valor global 18 mil.&#10;Para ajustar depois: &quot;tira a calha e põe pintura do beiral&quot;."></textarea>
@@ -335,12 +342,12 @@ async function telaOrcamento(main, id) {
         <button class="btn" id="b-ia-montar" type="button">Montar orçamento com IA</button>
         <a class="btn sec" href="#/ia">IA do app (chave e tabela)</a>
       </div>
-      <p class="sub" id="ia-status" style="margin:.5rem 0 0">${chaveIA() ? `Usa a IA ${esc(IA_MODELOS[modeloIA()].nome.split(' (')[0])}, a vistoria acima, sua tabela de preços e seus últimos orçamentos. Você confere tudo antes de enviar.` : 'Para usar, guarde a chave da IA neste aparelho em "IA do app".'}</p>
+      <p class="sub" id="ia-status" style="margin:.5rem 0 0">${chaveIA() ? `Usa a IA ${esc(IA_MODELOS[modeloIA()].nome.split(' (')[0])}, a vistoria, sua tabela de preços e seus últimos orçamentos. Você confere tudo antes de enviar.` : 'Para usar, guarde a chave da IA neste aparelho em "IA do app".'}</p>
       <div id="ia-avisos"></div>
     </div>
 
     <form id="f-orc2" class="card" autocomplete="off" style="margin-top:1rem">
-      <h2 style="margin-top:0">2. Orçamento</h2>
+      <h2 style="margin-top:0">Orçamento</h2>
       <label>Fornecimento</label>
       <div class="segmento" role="radiogroup" aria-label="Fornecimento">
         <label><input type="radio" name="fornecimento" value="global" ${o.fornecimento !== 'mo' ? 'checked' : ''}><span>Material + mão de obra</span></label>
@@ -380,8 +387,11 @@ async function telaOrcamento(main, id) {
       ${area('observacoes', 'Observações para o cliente (vai no PDF)', 'Ex.: Não inclui pintura. Entulho por conta do cliente.')}
       <p class="salvo" id="salvo2"></p>
     </form>
+      <div class="botoes"><button class="btn sec" type="button" data-ir-aba="proposta">Próximo: enviar a proposta ›</button></div>
+    </div>
 
-    <h2>3. Enviar ao cliente</h2>
+    <div data-aba-orc="proposta">
+    <h2 style="margin-top:0">Enviar ao cliente</h2>
     <div class="segmento" role="radiogroup" aria-label="Modelo do PDF">
       <label><input type="radio" name="modelo-pdf" value="completa" checked><span>Proposta completa</span></label>
       <label><input type="radio" name="modelo-pdf" value="simples"><span>PDF simples</span></label>
@@ -395,7 +405,7 @@ async function telaOrcamento(main, id) {
     <p class="sub" style="margin:.4rem 0 0">Copia os dados deste orçamento num texto pronto. Cole no Claude (no PC) e peça a proposta oficial no Canva.</p>
 
     <div id="box-contrato" ${o.situacao === 'Aprovado' ? '' : 'hidden'}>
-      <h2>4. Contrato</h2>
+      <h2>Contrato</h2>
       <form id="f-orc3" class="card" autocomplete="off">
         <p class="sub" style="margin-top:0">Complete o que o orçamento não tem. O resto (serviços, valores, materiais, prazo) já vem do orçamento.</p>
         ${txt('ctNome', 'Nome completo do contratante', 'Como no documento')}
@@ -417,7 +427,22 @@ async function telaOrcamento(main, id) {
       <p class="sub" style="margin:.4rem 0 0">Copia tudo num texto pronto. Cole no Claude (no PC) e peça o contrato em Word.</p>
     </div>
     ${obra ? '' : '<div class="botoes"><button class="btn" id="b-virar-obra" type="button">Aprovado: transformar em obra</button></div>'}
+    </div>
     <div class="botoes"><button class="btn perigo" id="b-excluir-orc" type="button">Excluir orçamento</button></div>`;
+
+  // Abas internas: mostram uma parte por vez (os campos continuam no mesmo formulário e salvam igual)
+  const chaveAba = 'aba-orc-' + o.id;
+  const abaPadrao = { Vistoria: 'vistoria', 'Orçando': 'orcamento' }[o.situacao] || 'proposta';
+  const irAba = (aba, rolar) => {
+    main.querySelectorAll('[data-aba-orc]').forEach((s) => { s.hidden = s.dataset.abaOrc !== aba; });
+    main.querySelectorAll('nav [data-ir-aba]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.irAba === aba)));
+    try { sessionStorage.setItem(chaveAba, aba); } catch (e) { /* sem armazenamento */ }
+    if (rolar) $('.situacao-orc').scrollIntoView({ block: 'start' });
+  };
+  main.querySelectorAll('[data-ir-aba]').forEach((b) => { b.onclick = () => irAba(b.dataset.irAba, !b.closest('nav')); });
+  let abaSalva = null;
+  try { abaSalva = sessionStorage.getItem(chaveAba); } catch (e) { /* sem armazenamento */ }
+  irAba(abaSalva || abaPadrao, false);
 
   $('#o-custoEstimado').value = valorCampo(o.custoEstimado);
   const ehMo = () => o.fornecimento === 'mo';
